@@ -292,6 +292,8 @@ jobs:
 
       - name: APK
         id: apk
+        env:
+          VERSION_NAME: 0.8-raw-probe   # this fork has no release tags to take it from
         run: |
           scripts/build-apk.sh | tee build/apk.log
           # Every part is in it: build-apk.sh only warns about a missing one.
