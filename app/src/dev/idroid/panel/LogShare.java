@@ -54,6 +54,7 @@ final class LogShare {
             for (String name : LOGS) tail(out, name, new File(home, name), LOG_TAIL);
             for (String name : SETTINGS) tail(out, name, new File(home, name), LOG_TAIL);
             logcat(out);
+            tail(out, "camera-probe.log", new File(home, "root/private/var/tmp/idroid-camera-probe.log"), CRASH_TAIL);
             for (String d : CRASH_DIRS) crashReports(out, new File(home, d));
         }
         return zip;
