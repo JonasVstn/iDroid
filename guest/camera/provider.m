@@ -309,6 +309,47 @@ static int torch_set_level(struct StreamState *state, CFTypeRef v) {
   return 0;
 }
 
+
+/* RAW probe: what CMCapture asks this provider, written where Share logs picks it up.
+   Each distinct line is written once. Not for release. */
+#define PROBE_LOG "/private/var/tmp/idroid-camera-probe.log"
+static void probe(NSString *format, ...) {
+  static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+  static NSMutableSet *seen;
+  va_list args;
+  va_start(args, format);
+  NSString *line = [[NSString alloc] initWithFormat:format arguments:args];
+  va_end(args);
+  pthread_mutex_lock(&lock);
+  if (!seen) seen = [[NSMutableSet alloc] init];
+  if (seen.count < 2000 && ![seen containsObject:line]) {
+    [seen addObject:line];
+    FILE *f = fopen(PROBE_LOG, "a");
+    if (f) {
+      fprintf(f, "%s\n", line.UTF8String);
+      fclose(f);
+    }
+  }
+  pthread_mutex_unlock(&lock);
+  [line release];
+}
+
+/* The names (not the values) of the stock profile's keys that mention RAW or Bayer. */
+static void probe_raw_keys(id node, NSString *path) {
+  if ([node isKindOfClass:[NSDictionary class]]) {
+    for (id key in (NSDictionary *)node) {
+      NSString *next = [NSString stringWithFormat:@"%@/%@", path, key];
+      NSString *k = [[key description] lowercaseString];
+      if ([k containsString:@"bayer"] || [k hasPrefix:@"raw"] ||
+          [[key description] containsString:@"Raw"] || [[key description] containsString:@"RAW"])
+        probe(@"profile key %@", next);
+      probe_raw_keys(((NSDictionary *)node)[key], next);
+    }
+  } else if ([node isKindOfClass:[NSArray class]]) {
+    for (id item in (NSArray *)node) probe_raw_keys(item, path);
+  }
+}
+
 static int stream_copy(CFTypeRef o, CFStringRef k, CFAllocatorRef a,
                        CFTypeRef *out) {
   (void)a;
@@ -374,10 +415,13 @@ static int stream_copy(CFTypeRef o, CFStringRef k, CFAllocatorRef a,
   if (CFEqual(k, CFSTR("SupportedFormatsArray"))) {
     CMFormatDescriptionRef fmt = NULL;
     CMVideoFormatDescriptionCreate(NULL, 0x34323076, state->width, state->height, NULL, &fmt);
+    NSArray *pixelFormats = @[ @0x34323076, @0x34323066 ];
+    if (strcmp(state->device, "/dev/idroid-camera-stream") == 0)
+      pixelFormats = @[ @0x34323076, @0x34323066, @0x72676734 /* 'rgg4' */ ];
     NSDictionary *output = @{
       @"NativeWidth" : @(state->width),
       @"NativeHeight" : @(state->height),
-      @"SupportedPixelFormats" : @[ @0x34323076, @0x34323066 ]
+      @"SupportedPixelFormats" : pixelFormats
     };
     if (fmt) {
       *out = CFRetain((CFTypeRef) @[ @{
@@ -394,7 +438,17 @@ static int stream_copy(CFTypeRef o, CFStringRef k, CFAllocatorRef a,
   }
   return *out ? 0 : -12784;
 }
+static int stream_copy_logged(CFTypeRef o, CFStringRef k, CFAllocatorRef a,
+                              CFTypeRef *out) {
+  int err = stream_copy(o, k, a, out);
+  struct StreamState *state = CMBaseObjectGetDerivedStorage(o);
+  probe(@"%@ copy %@ -> %d", (NSString *)state->unique, (NSString *)k, err);
+  return err;
+}
 static int set(CFTypeRef o, CFStringRef k, CFTypeRef v) {
+  probe(@"set %@ = %@", (NSString *)k,
+        [(id)v isKindOfClass:[NSNumber class]] || [(id)v isKindOfClass:[NSString class]]
+            ? [(id)v description] : @"(object)");
   if (CFEqual(k, CFSTR("FormatIndex")))
     return [(NSNumber *)v intValue] == 0 ? 0 : -12784;
   struct StreamState *state = CMBaseObjectGetDerivedStorage(o);
@@ -614,6 +668,11 @@ static int start_stream(CFTypeRef stream) {
     return 0;
   }
   NSDictionary *props = state->properties;
+  for (NSString *name in props[@"VideoOutputsEnabled"])
+    probe(@"output %@ enabled=%@ format=%@ %@x%@", name, props[@"VideoOutputsEnabled"][name],
+          props[@"VideoOutputConfigurations"][name][@"PixelFormat"],
+          props[@"VideoOutputConfigurations"][name][@"Width"],
+          props[@"VideoOutputConfigurations"][name][@"Height"]);
   NSMutableArray *outputs = [NSMutableArray array];
   BOOL hasStillOutput = NO;
   for (NSString *name in @[ @"PrimaryScaler", @"StillImage" ]) {
@@ -710,7 +769,7 @@ static const struct StreamMethods stream_methods = {
 static const uintptr_t device_methods[24] = {1};
 static const struct Base stream_base = {.version = 1,
                                         .storage = sizeof(struct StreamState),
-                                        .copy = stream_copy,
+                                        .copy = stream_copy_logged,
                                         .finalize = stream_dispose,
                                         .set = set,
                                         .invalidate = stop_stream};
@@ -719,6 +778,7 @@ static int device_copy(CFTypeRef o, CFStringRef k, CFAllocatorRef a,
                        CFTypeRef *out) {
   (void)a;
   *out = NULL;
+  probe(@"device copy %@", (NSString *)k);
   if (CFEqual(k, CFSTR("SupportedPropertiesDictionary")))
     *out = CFRetain((CFTypeRef) @{
       @"StreamArray" : [NSDictionary dictionary],
@@ -748,6 +808,10 @@ int ISPCaptureDeviceCreate(CFAllocatorRef alloc, CFTypeRef deviceID,
       @"/System/Library/PrivateFrameworks/CMCapture.framework/D27/AVCaptureSession.plist"];
   NSMutableArray *streams = [NSMutableArray array];
   NSArray *devices = profile[@"AVCaptureDevices"];
+  probe(@"--- provider start");
+  probe_raw_keys([NSDictionary dictionaryWithContentsOfFile:
+      @"/System/Library/PrivateFrameworks/CMCapture.framework/D27/AVCaptureSession.plist.idroid-original"],
+      @"");
   for (NSDictionary *device in devices) {
     NSString *name = device[@"uniqueName"];
     if (![name isKindOfClass:[NSString class]]) continue;
