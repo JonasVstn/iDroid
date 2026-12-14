@@ -156,6 +156,10 @@
     <string name="share_failed">Cannot load iDroid Assistant</string>
     <string name="ipa_no_picker">No file picker available.</string>
     <string name="ipa_invalid_selection">Cannot read the selection. Choose a local IPA file.</string>
+    <string name="photo_target">Send to iOS</string>
+    <string name="photo_saved">Saved in iOS: Files, On My iPhone, Downloads</string>
+    <string name="photo_no_files">Open the Files app in iOS once, then share again.</string>
+    <string name="photo_failed">Could not send the photo to iOS.</string>
     <string name="ipa_target">Install in iOS</string>
     <string name="ipa_not_ipa">Select an IPA or TIPA file: %1$s</string>
     <string name="ipa_not_zip">%1$s is not an IPA file (not a ZIP archive).</string>

@@ -128,6 +128,9 @@ jobs:
             app/src/dev/idroid/panel/InstallJobs.java tests/host/InstallJobsTest.java
           java -cp build/host/java-classes dev.idroid.panel.InstallJobsTest
           javac --release 8 -Xlint:all -Xlint:-options -d build/host/java-classes \
+            app/src/dev/idroid/panel/FilesInbox.java tests/host/FilesInboxTest.java
+          java -cp build/host/java-classes dev.idroid.panel.FilesInboxTest
+          javac --release 8 -Xlint:all -Xlint:-options -d build/host/java-classes \
             app/src/dev/idroid/panel/MotionAxes.java tests/host/MotionAxesTest.java
           java -cp build/host/java-classes dev.idroid.panel.MotionAxesTest
           javac --release 8 -Xlint:all -Xlint:-options -d build/host/java-classes \

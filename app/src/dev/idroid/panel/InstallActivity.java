@@ -74,16 +74,31 @@ public final class InstallActivity extends Activity {
             Toast.makeText(this, R.string.ipa_phone_only, Toast.LENGTH_LONG).show();
             return;
         }
-        ClipData clip = null;
+        ClipData clip = null, photos = null;
         for (Uri u : files(getIntent())) {
             String name = Installer.displayName(this, u);
             // A provider that does not say the name: the contents decide (Installer).
+            // Some apps share a RAW photo as bytes of no particular type, which arrives here.
+            if (name != null && FilesInbox.photoName(name) && "content".equals(u.getScheme())) {
+                if (photos == null) photos = ClipData.newRawUri(null, u);
+                else photos.addItem(new ClipData.Item(u));
+                continue;
+            }
             if (name != null && !InstallJobs.packageName(name)) {
                 Toast.makeText(this, getString(R.string.ipa_not_ipa, name), Toast.LENGTH_LONG).show();
                 continue;
             }
             if (clip == null) clip = ClipData.newRawUri(null, u);
             else clip.addItem(new ClipData.Item(u));
+        }
+        if (photos != null) {
+            Intent send = new Intent(this, ImportActivity.class).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            send.setClipData(photos);
+            try {
+                startActivity(send);
+            } catch (SecurityException e) {
+                Toast.makeText(this, R.string.photo_failed, Toast.LENGTH_LONG).show();
+            }
         }
         if (clip == null) return;
         // The permission to read the files goes with the clip to MainActivity, which keeps it
